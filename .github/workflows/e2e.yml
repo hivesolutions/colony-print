@@ -22,15 +22,21 @@ jobs:
       WINEPREFIX: ${{ github.workspace }}/.wine
       WINEDEBUG: "-all"
       WINEDLLOVERRIDES: "mscoree,mshtml="
+
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - name: Checkout code from repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cups-daemon cups-client ghostscript poppler-utils
+
       - name: Install Wine
         run: |
           # the Wine of the Ubuntu runners (9.0) fails to initialize the
@@ -44,6 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --install-recommends winehq-${{ matrix.wine }}
           wine --version
+
       - name: Add the end to end printer
         run: |
           echo "FileDevice Yes" | sudo tee -a /etc/cups/cups-files.conf
@@ -51,6 +58,7 @@ jobs:
           for _ in $(seq 1 30); do lpstat -r | grep -q "scheduler is running" && break; sleep 1; done
           sudo lpadmin -p colony-print-e2e -E -v file:///dev/null -P src/colony_print/test/printing/resources/receipt.ppd
           lpstat -p colony-print-e2e
+
       - name: Install the Windows Python with npcolony
         run: |
           Url="https://www.python.org/ftp/python/$WINE_PYTHON_VERSION/python-$WINE_PYTHON_VERSION-embed-amd64.zip"
@@ -60,15 +68,18 @@ jobs:
           pip download npcolony --platform win_amd64 --python-version 3.12 --only-binary=:all: --no-deps -d wheels
           unzip -q -o wheels/npcolony-*.whl -d wine-python
           ls wheels
+
       - name: Create the Wine prefix
         run: |
           wine wineboot --init
           wineserver -w
+
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
           pip install -r extra.txt
           pip install pytest
+
       - name: Run end to end tests
         env:
           E2E: "1"
@@ -76,8 +87,10 @@ jobs:
           E2E_PRINTER: colony-print-e2e
           E2E_OUTPUT: ${{ github.workspace }}/e2e-output
         run: pytest -v src/colony_print/test/printing/e2e.py
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload E2E artifacts
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: colony-print-e2e-${{ matrix.wine }}
           path: e2e-output
