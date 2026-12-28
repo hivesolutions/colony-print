@@ -32,7 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Screenshots of the engraving jobs that fail, kept with the job - [#90](https://github.com/hivesolutions/signatur/issues/90)
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * PDF support on Python 3.9 after the latest reportlab release
@@ -59,7 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Danger buttons of the admin UI in a darker red, for the contrast of their white text
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Accessible name of the links to the nodes in the dashboard of the admin UI, whose state was joined to the name of the node (eg: "OnlineShop 1")
@@ -88,7 +86,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Logging of the existing service by the Windows installers, with its image path, the exit codes of its stop and deletion and whether it's marked for deletion, explaining why the service of another installer is not removed
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Service of the node taken as existing by the installer of the Windows XP nodes even when not installed, as the exit code of `sc query` is zero in Windows XP, failing the install with the service of another installer not removed, the service being now verified through the service control manager
@@ -110,7 +107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Depth skipped by the nodes that don't support it in the information of the jobs - [hivesolutions/signatur#81](https://github.com/hivesolutions/signatur/issues/81)
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Build of the Windows installers failing whenever one of its downloads fails, the downloads being tried again and NSSM kept in the repository
@@ -132,7 +128,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fonts of the print jobs skipped for the nodes that don't support them, that print the documents with their own fonts, instead of refusing the jobs - [#38](https://github.com/hivesolutions/colony-print/issues/38)
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Configuration file of the nodes ignored when their boot is run outside of the Windows service - [#34](https://github.com/hivesolutions/colony-print/issues/34)
@@ -157,7 +152,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The Windows installers replace the node installed by the other installer (uninstalling it and keeping its configuration), as both use the same service
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Converted documents sent with the base64 content type even when not encoded in base64 - [#36](https://github.com/hivesolutions/colony-print/issues/36)
@@ -172,7 +166,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Operating system information (system, distribution, version and architecture) of the nodes in the admin node view
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Jobs of a type not handled by the node reported as finished without being printed, now reported as errors
@@ -195,7 +188,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Binie documents on Linux nodes only use their own paper size when the printer accepts it as a custom size (as reported by a recent npcolony), otherwise they print on the default paper of the printer - [#26](https://github.com/hivesolutions/colony-print/issues/26)
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Result of the email mode jobs that save their output not reaching the server (as it was not JSON serializable) on Python 3 nodes
@@ -215,7 +207,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.19.3] - 2026-06-14
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Faster job listing by dropping heavy result fields from each job
@@ -223,7 +214,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.19.2] - 2026-06-14
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Correct decoding of the gravo print payload on Python 3.5 setups
@@ -231,7 +221,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.19.1] - 2026-06-13
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Faster job listing by no longer retaining the decoded payload of each job
@@ -259,7 +248,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.16.1] - 2026-06-03
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Correct handling of file-based Gravo session recording videos when returning job results
@@ -279,7 +267,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Ability to cancel queued print jobs
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Return empty list from `GET /printers` instead of 500 when the `npcolony` engine is not available
@@ -354,7 +341,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Node links in job listings and dashboard
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Admin UI client-side routing on page refresh using regex route matching
@@ -362,7 +348,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.5.2] - 2026-02-24
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Use `python -m build` instead of `setup.py sdist bdist_wheel` in deploy workflow to fix PyPI filename rejection
@@ -383,7 +368,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Username/password authentication via Appier's built-in AdminPart
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Issues related to job info non existent for job
@@ -413,7 +397,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.5] - 2025-01-18
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Email receiver processing
@@ -433,7 +416,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.2] - 2025-01-18
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Issue related to email template and encoding
@@ -465,7 +447,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.2] - 2024-05-01
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
 
 
 * Busy waiting for the print job to finish

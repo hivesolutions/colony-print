@@ -1105,7 +1105,7 @@ class ColonyPrintNodeTest(unittest.TestCase):
         # retry queue forever
         data_b64 = base64.b64encode(b"Hello World").decode("utf-8")
         batch = [dict(id="first", name="first", type="text", data_b64=data_b64)]
-        MockQueue.batches = [[] for _range in range(32)]
+        MockQueue.batches = [json.loads(json.dumps(batch))] + [[] for _range in range(31)]
         MockQueue.fail_for = dict(first=[IOError("connection reset")] * 64)
         appier.get = MockQueue.get
         appier.post = MockQueue.post
