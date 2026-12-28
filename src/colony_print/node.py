@@ -286,8 +286,11 @@ class ColonyPrintNode(object):
                 )
                 logging.info("Sleeping for %.2f seconds" % self.sleep_time)
                 time.sleep(self.sleep_time)
-                # reset flag for next iteration
-                self.flushed_results = False
+
+            # reset the flush flag after every completed iteration, so that
+            # pending results are retried on the next loop even when this
+            # iteration finished without an exception
+            self.flushed_results = False
 
     def _post_results(self, base_url, node_id, headers, results):
         """
