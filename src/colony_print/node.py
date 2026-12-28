@@ -316,7 +316,9 @@ class ColonyPrintNode(object):
                     queued=time.time(),
                 )
             )
-        self._flush_results(base_url, node_id, headers)
+        # Note: _flush_results() is NOT called here to avoid consuming
+        # retries on redundant flushes. The single call at the start of
+        # the loop handles all pending results once per iteration.
 
     def _flush_results(self, base_url, node_id, headers):
         """
