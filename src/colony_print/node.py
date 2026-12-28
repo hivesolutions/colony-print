@@ -32,6 +32,17 @@ SLEEP_TIME = 3.0
 """ The default time to sleep between each iteration, this value
 is used to avoid overloading the server with requests """
 
+RESULT_MAX_ATTEMPTS = 16
+""" The maximum number of attempts to post the result of a job to
+the server, once this number of attempts is reached the result is
+dropped, so that a result that can never be posted doesn't stay in
+the retry queue forever """
+
+RESULT_MAX_AGE = 3600.0
+""" The maximum age (in seconds) of a result that failed to be posted,
+results older than this value are dropped, so that the retry queue
+only keeps the results of the recent jobs """
+
 NODE_MODES = set(["normal", "email"])
 """ The set of running modes that are considered to be valid for
 the node, this is going to be used to validate the mode """
@@ -112,6 +123,9 @@ class ColonyPrintNode(object):
         self.font_cache = None
         self.loaded_fonts = set()
         self.restart_jobs = []
+        self.pending_results = []
+        """ The results of the jobs that failed to be posted to the
+        server, to be retried on the next iterations of the loop """
         self.start_time = time.time()
 
     def loop(self):
@@ -195,18 +209,20 @@ class ColonyPrintNode(object):
 
         while True:
             try:
+                # retries the results that failed to be posted on the
+                # previous iterations, before the node information is
+                # submitted and the new jobs are retrieved, so that a
+                # job that is already printed doesn't stay in the
+                # printing status on the server because of a transient
+                # failure of its post
+                self._flush_results(base_url, node_id, headers)
+
                 # restarts the node in case one of the jobs of the previous
                 # iteration has requested it, only now that the remaining jobs
                 # of its batch are printed and their results posted, so that
                 # no print is interrupted, a restart that fails being posted
                 # as the (error) result of the jobs that requested it
-                for job_id, result in self.restart().items():
-                    logging.info("Posting job result for '%s'" % job_id)
-                    appier.post(
-                        base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
-                        data_j=result,
-                        headers=headers,
-                    )
+                self._post_results(base_url, node_id, headers, self.restart())
 
                 logging.info("Submitting node information")
                 appier.post(
@@ -262,19 +278,90 @@ class ColonyPrintNode(object):
                     if result == None:
                         continue
                     results[job["id"]] = result
-                for job_id, result in results.items():
-                    logging.info("Posting job result for '%s'" % job_id)
-                    appier.post(
-                        base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
-                        data_j=result,
-                        headers=headers,
-                    )
+                self._post_results(base_url, node_id, headers, results)
             except Exception as exception:
                 logging.exception(
                     "Exception while looping '%s'" % self._message(exception)
                 )
                 logging.info("Sleeping for %.2f seconds" % self.sleep_time)
                 time.sleep(self.sleep_time)
+
+    def _post_results(self, base_url, node_id, headers, results):
+        """
+        Posts the results of the (printed) jobs to the server, one by
+        one, so that the failure of one of the posts doesn't discard
+        the remaining ones.
+
+        The results that fail to be posted (a network error, a timeout
+        or a 5xx from a proxy) are kept in the retry queue, to be
+        retried by the next iterations of the loop, as the server
+        would otherwise keep the jobs in the printing status forever,
+        as it never learns that they're finished.
+
+        :type base_url: String
+        :param base_url: The base URL of the server of the printing.
+        :type node_id: String
+        :param node_id: The identifier of the node posting the results.
+        :type headers: Dictionary
+        :param headers: The headers to be sent on the posts.
+        :type results: Dictionary
+        :param results: The results of the jobs indexed by job identifier.
+        """
+
+        for job_id, result in results.items():
+            self.pending_results.append(
+                dict(
+                    job_id=job_id,
+                    result=result,
+                    attempts=0,
+                    queued=time.time(),
+                )
+            )
+        self._flush_results(base_url, node_id, headers)
+
+    def _flush_results(self, base_url, node_id, headers):
+        """
+        Tries to post once each of the results that are still waiting
+        to be posted, keeping in the retry queue the ones that fail
+        and are not too old (or retried too many times) yet.
+
+        :type base_url: String
+        :param base_url: The base URL of the server of the printing.
+        :type node_id: String
+        :param node_id: The identifier of the node posting the results.
+        :type headers: Dictionary
+        :param headers: The headers to be sent on the posts.
+        """
+
+        if not self.pending_results:
+            return
+        still_pending = []
+        for pending in self.pending_results:
+            pending["attempts"] += 1
+            job_id = pending["job_id"]
+            logging.info("Posting job result for '%s'" % job_id)
+            try:
+                appier.post(
+                    base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
+                    data_j=pending["result"],
+                    headers=headers,
+                )
+            except Exception as exception:
+                age = time.time() - pending["queued"]
+                if pending["attempts"] >= RESULT_MAX_ATTEMPTS or age >= RESULT_MAX_AGE:
+                    logging.error(
+                        "Giving up posting the result of job '%s' after "
+                        "%d attempts: %s"
+                        % (job_id, pending["attempts"], self._message(exception))
+                    )
+                    continue
+                logging.warning(
+                    "Failed to post the result of job '%s' (%s), "
+                    "will retry on the next iteration"
+                    % (job_id, self._message(exception))
+                )
+                still_pending.append(pending)
+        self.pending_results = still_pending
 
     def print_job(self, job):
         if not self.node_mode in NODE_MODES:

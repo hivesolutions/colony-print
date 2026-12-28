@@ -439,11 +439,18 @@ class MockQueue(object):
             raise MockInterrupt()
         return MockQueue.batches.pop(0)
 
+    fail_for = {}
+
     @staticmethod
     def post(url, data_j=None, headers=None):
         MockQueue.calls.append((url, data_j, headers))
         if MockQueue.error and url.endswith("/result"):
             raise MockQueue.error
+        errors = MockQueue.fail_for.get(url.split("jobs/", 1)[-1].rsplit("/", 1)[0])
+        if errors:
+            error = errors.pop(0)
+            if error:
+                raise error
 
 
 class MockSys(object):
@@ -573,6 +580,7 @@ class ColonyPrintNodeTest(unittest.TestCase):
         MockQueue.batches = []
         MockQueue.calls = []
         MockQueue.error = None
+        MockQueue.fail_for = {}
         self._get = appier.get
         self._post = appier.post
         MockSys.exits = []
@@ -1044,6 +1052,67 @@ class ColonyPrintNodeTest(unittest.TestCase):
         self.assertEqual(MockNPColonyWindows.calls, [])
 
         self.assertEqual(results["node/jobs/text/result"]["result"], "success")
+
+
+    def test_loop_result_retry(self):
+        # the failure of the post of one result doesn't discard the
+        # remaining results of the batch, that are still posted, and
+        # the result that failed is retried on the next iteration of
+        # the loop, before the new jobs are retrieved, so that the
+        # server doesn't keep the jobs in the printing status forever
+        data_b64 = base64.b64encode(b"Hello World").decode("utf-8")
+        batch = [
+            dict(id="first", name="first", type="text", data_b64=data_b64),
+            dict(id="second", name="second", type="text", data_b64=data_b64),
+            dict(id="third", name="third", type="text", data_b64=data_b64),
+        ]
+        MockQueue.batches = [json.loads(json.dumps(batch)), []]
+        MockQueue.fail_for = dict(second=[IOError("connection reset"), None])
+        appier.get = MockQueue.get
+        appier.post = MockQueue.post
+        self._loop(NODE_PRINTER="Receipt")
+        urls = self._urls(MockQueue.calls)
+        results = [
+            url
+            for url in urls
+            if url.endswith("/result")
+        ]
+        # the first and third results are posted on the first iteration,
+        # the second one fails and is posted again on the second one
+        self.assertEqual(
+            results,
+            [
+                "node/jobs/first/result",
+                "node/jobs/second/result",
+                "node/jobs/third/result",
+                "node/jobs/second/result",
+            ],
+        )
+        self.assertEqual(self.node.pending_results, [])
+        second = [
+            data_j
+            for url, (_url, data_j, _headers) in zip(urls, MockQueue.calls)
+            if url == "node/jobs/second/result"
+        ]
+        self.assertEqual(len(second), 2)
+        self.assertEqual(second[0], second[1])
+        # the retry comes before the retrieval of the new jobs
+        self.assertEqual(urls.index("node/jobs/second/result", 2) < urls.index("node", 1), True)
+
+    def test_loop_result_retry_gives_up(self):
+        # a result that can never be posted is dropped after the
+        # maximum number of attempts, so that it doesn't stay in the
+        # retry queue forever
+        data_b64 = base64.b64encode(b"Hello World").decode("utf-8")
+        batch = [dict(id="first", name="first", type="text", data_b64=data_b64)]
+        MockQueue.batches = [[] for _range in range(32)]
+        MockQueue.fail_for = dict(first=[IOError("connection reset")] * 64)
+        appier.get = MockQueue.get
+        appier.post = MockQueue.post
+        self._loop(NODE_PRINTER="Receipt")
+        self.assertEqual(self.node.pending_results, [])
+        result_urls = [url for url in self._urls(MockQueue.calls) if url.endswith("/result")]
+        self.assertEqual(len(result_urls), colony_print.node.RESULT_MAX_ATTEMPTS)
 
     def test_loop_gravo_error(self):
         # the gravo job whose machine is not found by the engraving software
