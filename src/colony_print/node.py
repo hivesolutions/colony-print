@@ -35,7 +35,7 @@ is used to avoid overloading the server with requests """
 RESULT_MAX_ATTEMPTS = 16
 """ The maximum number of attempts to post the result of a job to
 the server, once this number of attempts is reached the result is
-dropped, so that a result that can never be posted doesn't stay in
+dropped, so that a result that can't be posted doesn't stay in
 the retry queue forever """
 
 RESULT_MAX_AGE = 3600.0
@@ -126,6 +126,8 @@ class ColonyPrintNode(object):
         self.pending_results = []
         """ The results of the jobs that failed to be posted to the
         server, to be retried on the next iterations of the loop """
+        self.flushed_results = False
+        """ Flag to ensure flush is called only once per loop iteration """
         self.start_time = time.time()
 
     def loop(self):
@@ -209,19 +211,18 @@ class ColonyPrintNode(object):
 
         while True:
             try:
-                # retries the results that failed to be posted on the
-                # previous iterations, before the node information is
-                # submitted and the new jobs are retrieved, so that a
-                # job that is already printed doesn't stay in the
-                # printing status on the server because of a transient
-                # failure of its post
-                self._flush_results(base_url, node_id, headers)
+                # retry pending results ONCE per loop iteration to avoid
+                # consuming retries on redundant flushes
+                if not self.flushed_results:
+                    self._flush_results(base_url, node_id, headers)
+                    self.flushed_results = True
 
                 # restarts the node in case one of the jobs of the previous
                 # iteration has requested it, only now that the remaining jobs
                 # of its batch are printed and their results posted, so that
                 # no print is interrupted, a restart that fails being posted
                 # as the (error) result of the jobs that requested it
+                # post restart results via _post_results for consistent handling
                 self._post_results(base_url, node_id, headers, self.restart())
 
                 logging.info("Submitting node information")
@@ -285,6 +286,8 @@ class ColonyPrintNode(object):
                 )
                 logging.info("Sleeping for %.2f seconds" % self.sleep_time)
                 time.sleep(self.sleep_time)
+                # reset flag for next iteration
+                self.flushed_results = False
 
     def _post_results(self, base_url, node_id, headers, results):
         """
@@ -298,15 +301,11 @@ class ColonyPrintNode(object):
         would otherwise keep the jobs in the printing status forever,
         as it never learns that they're finished.
 
-        :type base_url: String
-        :param base_url: The base URL of the server of the printing.
-        :type node_id: String
-        :param node_id: The identifier of the node posting the results.
-        :type headers: Dictionary
-        :param headers: The headers to be sent on the posts.
-        :type results: Dictionary
-        :param results: The results of the jobs indexed by job identifier.
+        Only adds non-empty results to the retry queue; empty calls
+        return early to avoid unnecessary processing.
         """
+        if not results:
+            return
 
         for job_id, result in results.items():
             self.pending_results.append(
@@ -325,14 +324,9 @@ class ColonyPrintNode(object):
         to be posted, keeping in the retry queue the ones that fail
         and are not too old (or retried too many times) yet.
 
-        :type base_url: String
-        :param base_url: The base URL of the server of the printing.
-        :type node_id: String
-        :param node_id: The identifier of the node posting the results.
-        :type headers: Dictionary
-        :param headers: The headers to be sent on the posts.
+        Called at most once per loop iteration via the flushed_results
+        flag to avoid consuming retries on redundant flushes.
         """
-
         if not self.pending_results:
             return
         still_pending = []
