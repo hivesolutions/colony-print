@@ -217,6 +217,12 @@ class ColonyPrintNode(object):
                     self._flush_results(base_url, node_id, headers)
                     self.flushed_results = True
 
+                # flush again before restarting, so that any results that
+                # were queued this iteration (but not yet sent because the
+                # top-of-loop flush was already done) still get posted
+                # before the process exits or loops again
+                self._flush_results(base_url, node_id, headers)
+
                 # restarts the node in case one of the jobs of the previous
                 # iteration has requested it, only now that the remaining jobs
                 # of its batch are printed and their results posted, so that
