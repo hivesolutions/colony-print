@@ -907,11 +907,13 @@ class ColonyPrintNodeTest(unittest.TestCase):
         self.assertEqual(len(MockQueue.batches), 1)
         self.assertEqual(self.node.restart_jobs, [])
 
-        # the node also restarts when the results of the batch can't be
-        # posted, instead of waiting for the next batch of jobs
+        # a restart requested while a result can't be posted is deferred
+        # until the failed result and the results of the jobs retrieved in
+        # the meantime have been posted, without retrying more than once
+        # per loop iteration
         MockSys.exits = []
         MockQueue.calls = []
-        MockQueue.error = appier.HTTPError("Problem posting result")
+        MockQueue.fail_for = dict(first=[IOError("Problem posting result"), None])
         MockQueue.batches = [
             [
                 dict(id="first", name="first", type="text", data_b64=data_b64),
@@ -922,9 +924,18 @@ class ColonyPrintNodeTest(unittest.TestCase):
         self._loop(NODE_RESTART="exit", NODE_BOOT="1", NODE_STATE_PATH=self.state_path)
         self.assertEqual(MockSys.exits, [colony_print.node.RESTART_CODE])
         self.assertEqual(
-            self._urls(MockQueue.calls), ["node", "node/jobs/first/result"]
+            self._urls(MockQueue.calls),
+            [
+                "node",
+                "node/jobs/first/result",
+                "node",
+                "node/jobs/first/result",
+                "node/jobs/third/result",
+            ],
         )
-        self.assertEqual(len(MockQueue.batches), 1)
+        self.assertEqual(len(MockQueue.batches), 0)
+        self.assertEqual(self.node.pending_results, [])
+        self.assertEqual(self.node.restart_jobs, [])
         self.assertEqual(self._state(), b"NODE_UPDATE_ONCE=1\r\n")
 
     def test_loop_restart_error(self):

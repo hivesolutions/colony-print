@@ -217,19 +217,20 @@ class ColonyPrintNode(object):
                     self._flush_results(base_url, node_id, headers)
                     self.flushed_results = True
 
-                # flush again before restarting, so that any results that
-                # were queued this iteration (but not yet sent because the
-                # top-of-loop flush was already done) still get posted
-                # before the process exits or loops again
-                self._flush_results(base_url, node_id, headers)
-
                 # restarts the node in case one of the jobs of the previous
                 # iteration has requested it, only now that the remaining jobs
                 # of its batch are printed and their results posted, so that
                 # no print is interrupted, a restart that fails being posted
-                # as the (error) result of the jobs that requested it
-                # post restart results via _post_results for consistent handling
-                self._post_results(base_url, node_id, headers, self.restart())
+                # as the (error) result of the jobs that requested it, when
+                # results are still pending the restart is deferred so that
+                # their in-memory retry queue isn't lost with the process
+                if self.restart_jobs and self.pending_results:
+                    logging.warning(
+                        "Deferring node restart until %d pending job results are posted"
+                        % len(self.pending_results)
+                    )
+                else:
+                    self._post_results(base_url, node_id, headers, self.restart())
 
                 logging.info("Submitting node information")
                 appier.post(

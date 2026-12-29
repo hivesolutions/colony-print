@@ -19,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Line endings of the files normalized to LF
 
 ### Fixed
-- Add retry mechanism for result posts to avoid jobs stuck in printing. Implements #33 steps 1-2, 5. Avoids consuming retries on redundant flushes by ensuring `_flush_results()` is called at most once per loop iteration.
-
+* Result posts retried on transient failures, with restarts deferred while results are pending, so finished jobs don't stay printing - [#33](https://github.com/hivesolutions/colony-print/issues/33)
 
 *
 
