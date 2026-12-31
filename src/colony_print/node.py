@@ -448,7 +448,7 @@ class ColonyPrintNode(object):
 
         The is_set method is used to detect the end of the waiting, and
         not the return value of wait, as the latter is only defined from
-        Python 3.1 on.
+        Python 2.7 on, being None in the versions before it.
 
         :type base_url: String
         :param base_url: The base URL of the server.
