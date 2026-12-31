@@ -51,6 +51,13 @@ the server holds the request for a long time when there's no job to
 deliver, and a result that failed to be posted would otherwise wait for
 the whole wait before being retried """
 
+RESULT_RESTART_WAIT = 60.0
+""" The time (in seconds) the node waits for the pending results to be
+posted before it gives up on them and goes back to polling for jobs,
+so that the restart that was deferred is not delayed by the long poll
+of the server, that holds the request for a long time when there's no
+job to deliver """
+
 NODE_MODES = set(["normal", "email"])
 """ The set of running modes that are considered to be valid for
 the node, this is going to be used to validate the mode """
@@ -141,6 +148,9 @@ class ColonyPrintNode(object):
         self.result_flush_interval = RESULT_FLUSH_INTERVAL
         """ The interval between the retries of the pending results that
         are done while the node waits for a job to be delivered """
+        self.result_restart_wait = RESULT_RESTART_WAIT
+        """ The time the node waits for the pending results to be posted
+        before it goes back to polling for jobs """
         self.flushed_results = False
         """ Flag to ensure flush is called only once per loop iteration """
         self.start_time = time.time()
@@ -244,6 +254,13 @@ class ColonyPrintNode(object):
                         "Deferring node restart until %d pending job results are posted"
                         % len(self.pending_results)
                     )
+                    # the node waits for the pending results to be posted
+                    # before restarting, instead of waiting for a job, so
+                    # that the restart is not delayed by the long poll of
+                    # the server, that holds the request for a long time
+                    # when there's no job to deliver
+                    if self._wait_for_results(base_url, node_id, headers):
+                        self._post_results(base_url, node_id, headers, self.restart())
                 else:
                     self._post_results(base_url, node_id, headers, self.restart())
 
@@ -387,6 +404,34 @@ class ColonyPrintNode(object):
                     )
                     still_pending.append(pending)
             self.pending_results = still_pending
+
+    def _wait_for_results(self, base_url, node_id, headers):
+        """
+        Waits for the pending results to be posted, retrying them every
+        result_flush_interval seconds, and returns whether they were all
+        posted.
+
+        The wait is bounded by result_restart_wait, so that the node goes
+        back to polling for jobs when the server doesn't accept the
+        results, instead of being stuck waiting for them.
+
+        :type base_url: String
+        :param base_url: The base URL of the server.
+        :type node_id: String
+        :param node_id: The identifier of the node.
+        :type headers: Dictionary
+        :param headers: The headers to send in the requests.
+        :rtype: Boolean
+        :return: Whether all the pending results were posted.
+        """
+
+        deadline = time.time() + self.result_restart_wait
+        while self.pending_results:
+            if time.time() >= deadline:
+                return False
+            time.sleep(self.result_flush_interval)
+            self._flush_results(base_url, node_id, headers)
+        return True
 
     def _flush_results_worker(self, base_url, node_id, headers, stop):
         """
