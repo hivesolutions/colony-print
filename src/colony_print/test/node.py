@@ -980,6 +980,7 @@ class ColonyPrintNodeTest(unittest.TestCase):
         appier.post = MockQueue.post
         colony_print.node.sys = MockSys
         self.node.result_flush_interval = 0.01
+        self.node.result_restart_wait = 5.0
         self._loop(NODE_RESTART="exit")
         self.assertEqual(MockSys.exits, [colony_print.node.RESTART_CODE])
         # the result is posted twice, the second one while the node waits
@@ -990,13 +991,19 @@ class ColonyPrintNodeTest(unittest.TestCase):
             ["node", "node/jobs/first/result", "node/jobs/first/result"],
         )
         self.assertEqual(len(MockQueue.batches), 1)
+        # the node didn't go back to polling for jobs while it was
+        # waiting for the result, so that the restart wouldn't be
+        # delayed by the long poll of the server
+        self.assertEqual(len(MockQueue.gets), 1)
         self.assertEqual(self.node.pending_results, [])
         self.assertEqual(self.node.restart_jobs, [])
 
-    def test_loop_restart_pending_results_timeout(self):
+    def test_loop_restart_pending_results_gives_up(self):
         # when the results can't be posted the node gives up waiting for
-        # them and goes back to polling for jobs, the restart staying
-        # deferred until the results are posted
+        # them and does the deferred restart, instead of going back to
+        # polling for jobs, as the long poll of the server would delay
+        # the restart for as long as ten minutes, even after the results
+        # have been posted
         data_b64 = base64.b64encode(b"Hello World").decode("utf-8")
         MockQueue.batches = [
             [
@@ -1010,14 +1017,20 @@ class ColonyPrintNodeTest(unittest.TestCase):
         appier.post = MockQueue.post
         colony_print.node.sys = MockSys
         self.node.result_flush_interval = 0.01
-        self.node.result_restart_wait = 0.05
+        self.node.result_restart_wait = 0.0
         self._loop(NODE_RESTART="exit")
-        # the restart is still deferred, the node went back to polling
-        # for jobs and retrieved the next batch of them
-        self.assertEqual(MockSys.exits, [])
-        self.assertEqual(len(MockQueue.batches), 0)
-        self.assertEqual(self.node.restart_jobs, ["restart"])
-        self.assertEqual(len(self.node.pending_results), 1)
+        # the restart is done as soon as the results are given up on,
+        # without waiting for a job
+        self.assertEqual(MockSys.exits, [colony_print.node.RESTART_CODE])
+        self.assertEqual(
+            self._urls(MockQueue.calls), ["node", "node/jobs/first/result"]
+        )
+        # the next batch of jobs is not retrieved, the node was waiting
+        # for the results and not waiting for a job
+        self.assertEqual(len(MockQueue.batches), 1)
+        self.assertEqual(len(MockQueue.gets), 1)
+        self.assertEqual(self.node.pending_results, [])
+        self.assertEqual(self.node.restart_jobs, [])
 
     def test_loop_restart_error(self):
         # a restart that fails is posted as the (error) result of the job
