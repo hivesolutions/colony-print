@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Line endings of the files normalized to LF
 
 ### Fixed
+* Result posts retried on transient failures, with restarts deferred while results are pending, so finished jobs don't stay printing - [#33](https://github.com/hivesolutions/colony-print/issues/33)
+* Pending job results retried while the node waits for the server to deliver a job, and not only on the next iteration of the loop, as the server holds the request for a long time when there's no job to deliver - [#33](https://github.com/hivesolutions/colony-print/issues/33)
+* A restart that was deferred because a result couldn't be posted done as soon as the result is posted, the node waiting for the results instead of waiting for a job, as the server holds the request for a long time when there's no job to deliver - [#33](https://github.com/hivesolutions/colony-print/issues/33)
 
 *
 
@@ -30,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Screenshots of the engraving jobs that fail, kept with the job - [#90](https://github.com/hivesolutions/signatur/issues/90)
 
 ### Fixed
+
 
 * PDF support on Python 3.9 after the latest reportlab release
 * Engraving jobs whose machine is not found now fail with a code telling why, instead of being reported as engraved - [#90](https://github.com/hivesolutions/signatur/issues/90)
@@ -55,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Danger buttons of the admin UI in a darker red, for the contrast of their white text
 
 ### Fixed
+
 
 * Accessible name of the links to the nodes in the dashboard of the admin UI, whose state was joined to the name of the node (eg: "OnlineShop 1")
 
@@ -83,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Service of the node taken as existing by the installer of the Windows XP nodes even when not installed, as the exit code of `sc query` is zero in Windows XP, failing the install with the service of another installer not removed, the service being now verified through the service control manager
 * Path of the service of the Windows XP nodes not verified once configured, as the exit code of `sc config` can't be relied on in Windows XP, the quoted path being now verified in the registry
 * Results of a batch of jobs never posted by the Windows XP nodes (Python 2) when the error of one of its jobs is not ASCII (eg: the name of a font or an error of a Windows that is not in English), the jobs being kept as printing
@@ -103,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Build of the Windows installers failing whenever one of its downloads fails, the downloads being tried again and NSSM kept in the repository
 
 ## [0.24.0] - 2026-10-06
@@ -122,6 +129,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fonts of the print jobs skipped for the nodes that don't support them, that print the documents with their own fonts, instead of refusing the jobs - [#38](https://github.com/hivesolutions/colony-print/issues/38)
 
 ### Fixed
+
 
 * Configuration file of the nodes ignored when their boot is run outside of the Windows service - [#34](https://github.com/hivesolutions/colony-print/issues/34)
 * Updated nodes running with modules of the previous version when their boot is run outside of the Windows service - [#34](https://github.com/hivesolutions/colony-print/issues/34)
@@ -146,6 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Converted documents sent with the base64 content type even when not encoded in base64 - [#36](https://github.com/hivesolutions/colony-print/issues/36)
 * Boot of the Windows nodes that run Python 2.7 failing with configuration values that are not ASCII (e.g. the name of the node)
 * Jobs of the nodes that run Python 2.7 failing with printers whose name is not ASCII
@@ -158,6 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Operating system information (system, distribution, version and architecture) of the nodes in the admin node view
 
 ### Fixed
+
 
 * Jobs of a type not handled by the node reported as finished without being printed, now reported as errors
 
@@ -180,6 +190,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Result of the email mode jobs that save their output not reaching the server (as it was not JSON serializable) on Python 3 nodes
 * Blank pages when printing PDF documents on recent Linux systems - [#24](https://github.com/hivesolutions/colony-print/issues/24)
 * Email mode for Binie documents on Linux nodes - [#24](https://github.com/hivesolutions/colony-print/issues/24)
@@ -198,17 +209,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Faster job listing by dropping heavy result fields from each job
 
 ## [0.19.2] - 2026-06-14
 
 ### Fixed
 
+
 * Correct decoding of the gravo print payload on Python 3.5 setups
 
 ## [0.19.1] - 2026-06-13
 
 ### Fixed
+
 
 * Faster job listing by no longer retaining the decoded payload of each job
 * Correct decoding of the job request payload on Python 3.5 setups
@@ -236,6 +250,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Correct handling of file-based Gravo session recording videos when returning job results
 
 ## [0.16.0] - 2026-06-03
@@ -253,6 +268,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Ability to cancel queued print jobs
 
 ### Fixed
+
 
 * Return empty list from `GET /printers` instead of 500 when the `npcolony` engine is not available
 
@@ -327,11 +343,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Admin UI client-side routing on page refresh using regex route matching
 
 ## [0.5.2] - 2026-02-24
 
 ### Fixed
+
 
 * Use `python -m build` instead of `setup.py sdist bdist_wheel` in deploy workflow to fix PyPI filename rejection
 
@@ -351,6 +369,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Username/password authentication via Appier's built-in AdminPart
 
 ### Fixed
+
 
 * Issues related to job info non existent for job
 
@@ -380,6 +399,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+
 * Email receiver processing
 
 ## [0.4.4] - 2025-01-18
@@ -397,6 +417,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.2] - 2025-01-18
 
 ### Fixed
+
 
 * Issue related to email template and encoding
 
@@ -427,6 +448,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.2] - 2024-05-01
 
 ### Fixed
+
 
 * Busy waiting for the print job to finish
 

@@ -14,6 +14,7 @@ import tempfile
 import platform
 import traceback
 import subprocess
+import threading
 
 import appier
 
@@ -31,6 +32,30 @@ Colony Print server """
 SLEEP_TIME = 3.0
 """ The default time to sleep between each iteration, this value
 is used to avoid overloading the server with requests """
+
+RESULT_MAX_ATTEMPTS = 16
+""" The maximum number of attempts to post the result of a job to
+the server, once this number of attempts is reached the result is
+dropped, so that a result that can't be posted doesn't stay in
+the retry queue forever """
+
+RESULT_MAX_AGE = 3600.0
+""" The maximum age (in seconds) of a result that failed to be posted,
+results older than this value are dropped, so that the retry queue
+only keeps the results of the recent jobs """
+
+RESULT_FLUSH_INTERVAL = 30.0
+""" The interval (in seconds) between the retries of the pending results
+that are done while the node waits for the server to deliver a job, as
+the server holds the request for a long time when there's no job to
+deliver, and a result that failed to be posted would otherwise wait for
+the whole wait before being retried """
+
+RESULT_RESTART_WAIT = 60.0
+""" The maximum time (in seconds) the node waits for the pending results
+to be posted before it gives up on them and does the deferred restart,
+so that the node is not stuck waiting for a server that doesn't accept
+the results """
 
 NODE_MODES = set(["normal", "email"])
 """ The set of running modes that are considered to be valid for
@@ -112,6 +137,21 @@ class ColonyPrintNode(object):
         self.font_cache = None
         self.loaded_fonts = set()
         self.restart_jobs = []
+        self.pending_results = []
+        """ The results of the jobs that failed to be posted to the
+        server, to be retried on the next iterations of the loop """
+        self.pending_results_lock = threading.Lock()
+        """ Lock that guards the pending results from the concurrent
+        access of the loop and of the thread that retries them while
+        the node waits for a job """
+        self.result_flush_interval = RESULT_FLUSH_INTERVAL
+        """ The interval between the retries of the pending results that
+        are done while the node waits for a job to be delivered """
+        self.result_restart_wait = RESULT_RESTART_WAIT
+        """ The maximum time the node waits for the pending results to be
+        posted before it gives up on them and does the deferred restart """
+        self.flushed_results = False
+        """ Flag to ensure flush is called only once per loop iteration """
         self.start_time = time.time()
 
     def loop(self):
@@ -195,18 +235,33 @@ class ColonyPrintNode(object):
 
         while True:
             try:
+                # retry pending results ONCE per loop iteration to avoid
+                # consuming retries on redundant flushes
+                if not self.flushed_results:
+                    self._flush_results(base_url, node_id, headers)
+                    self.flushed_results = True
+
                 # restarts the node in case one of the jobs of the previous
                 # iteration has requested it, only now that the remaining jobs
                 # of its batch are printed and their results posted, so that
                 # no print is interrupted, a restart that fails being posted
-                # as the (error) result of the jobs that requested it
-                for job_id, result in self.restart().items():
-                    logging.info("Posting job result for '%s'" % job_id)
-                    appier.post(
-                        base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
-                        data_j=result,
-                        headers=headers,
+                # as the (error) result of the jobs that requested it, when
+                # results are still pending the restart is deferred so that
+                # their in-memory retry queue isn't lost with the process
+                if self.restart_jobs and self.pending_results:
+                    logging.warning(
+                        "Deferring node restart until %d pending job results are posted"
+                        % len(self.pending_results)
                     )
+                    # the node waits for the pending results to be posted
+                    # before restarting, instead of waiting for a job, so
+                    # that the restart is not delayed by the long poll of
+                    # the server, that holds the request for a long time
+                    # when there's no job to deliver
+                    self._wait_for_results(base_url, node_id, headers)
+                    self._post_results(base_url, node_id, headers, self.restart())
+                else:
+                    self._post_results(base_url, node_id, headers, self.restart())
 
                 logging.info("Submitting node information")
                 appier.post(
@@ -231,9 +286,7 @@ class ColonyPrintNode(object):
                     headers=headers,
                 )
                 logging.info("Retrieving jobs for node '%s'" % node_id)
-                jobs = appier.get(
-                    base_url + "nodes/%s/jobs" % node_id, headers=headers, timeout=600
-                )
+                jobs = self._wait_for_jobs(base_url, node_id, headers)
                 logging.info("Retrieved %d jobs for node '%s'" % (len(jobs), node_id))
                 results = dict()
                 for job in jobs:
@@ -262,19 +315,198 @@ class ColonyPrintNode(object):
                     if result == None:
                         continue
                     results[job["id"]] = result
-                for job_id, result in results.items():
-                    logging.info("Posting job result for '%s'" % job_id)
-                    appier.post(
-                        base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
-                        data_j=result,
-                        headers=headers,
-                    )
+                self._post_results(base_url, node_id, headers, results)
             except Exception as exception:
                 logging.exception(
                     "Exception while looping '%s'" % self._message(exception)
                 )
                 logging.info("Sleeping for %.2f seconds" % self.sleep_time)
                 time.sleep(self.sleep_time)
+
+            # reset the flush flag after every completed iteration, so that
+            # pending results are retried on the next loop even when this
+            # iteration finished without an exception
+            self.flushed_results = False
+
+    def _post_results(self, base_url, node_id, headers, results):
+        """
+        Posts the results of the (printed) jobs to the server, one by
+        one, so that the failure of one of the posts doesn't discard
+        the remaining ones.
+
+        The results that fail to be posted (a network error, a timeout
+        or a 5xx from a proxy) are kept in the retry queue, to be
+        retried by the next iterations of the loop, as the server
+        would otherwise keep the jobs in the printing status forever,
+        as it never learns that they're finished.
+
+        Only adds non-empty results to the retry queue; empty calls
+        return early to avoid unnecessary processing.
+        """
+        if not results:
+            return
+
+        with self.pending_results_lock:
+            for job_id, result in results.items():
+                self.pending_results.append(
+                    dict(
+                        job_id=job_id,
+                        result=result,
+                        attempts=0,
+                        queued=time.time(),
+                    )
+                )
+        # Note: _flush_results() is NOT called here to avoid consuming
+        # retries on redundant flushes. The single call at the start of
+        # the loop handles all pending results once per iteration.
+
+    def _flush_results(self, base_url, node_id, headers):
+        """
+        Tries to post once each of the results that are still waiting
+        to be posted, keeping in the retry queue the ones that fail
+        and are not too old (or retried too many times) yet.
+
+        Called at most once per loop iteration via the flushed_results
+        flag to avoid consuming retries on redundant flushes, and by the
+        thread that retries the results while the node waits for a job.
+        """
+        with self.pending_results_lock:
+            if not self.pending_results:
+                return
+            still_pending = []
+            for pending in self.pending_results:
+                pending["attempts"] += 1
+                job_id = pending["job_id"]
+                logging.info("Posting job result for '%s'" % job_id)
+                try:
+                    appier.post(
+                        base_url + "nodes/%s/jobs/%s/result" % (node_id, job_id),
+                        data_j=pending["result"],
+                        headers=headers,
+                    )
+                except Exception as exception:
+                    age = time.time() - pending["queued"]
+                    if (
+                        pending["attempts"] >= RESULT_MAX_ATTEMPTS
+                        or age >= RESULT_MAX_AGE
+                    ):
+                        logging.error(
+                            "Giving up posting the result of job '%s' after "
+                            "%d attempts: %s"
+                            % (job_id, pending["attempts"], self._message(exception))
+                        )
+                        continue
+                    logging.warning(
+                        "Failed to post the result of job '%s' (%s), "
+                        "will retry on the next iteration"
+                        % (job_id, self._message(exception))
+                    )
+                    still_pending.append(pending)
+            self.pending_results = still_pending
+
+    def _wait_for_results(self, base_url, node_id, headers):
+        """
+        Waits for the pending results to be posted, retrying them every
+        result_flush_interval seconds, and gives up on the ones that
+        can't be posted after result_restart_wait seconds.
+
+        The node doesn't go back to polling for jobs while the restart
+        is deferred, as the long poll of the server would then delay the
+        restart for as long as ten minutes, even after the results have
+        already been posted.
+
+        :type base_url: String
+        :param base_url: The base URL of the server.
+        :type node_id: String
+        :param node_id: The identifier of the node.
+        :type headers: Dictionary
+        :param headers: The headers to send in the requests.
+        """
+
+        deadline = time.time() + self.result_restart_wait
+        while self.pending_results:
+            if time.time() >= deadline:
+                # gives up on the results that can't be posted, so that
+                # the deferred restart is not delayed indefinitely, the
+                # server keeping the jobs in the printing status
+                logging.error(
+                    "Giving up posting %d pending job results after %.2f seconds"
+                    % (len(self.pending_results), self.result_restart_wait)
+                )
+                with self.pending_results_lock:
+                    self.pending_results = []
+                break
+            time.sleep(self.result_flush_interval)
+            self._flush_results(base_url, node_id, headers)
+
+    def _flush_results_worker(self, base_url, node_id, headers, stop):
+        """
+        Retries the pending results every result_flush_interval seconds,
+        until the stop event is set, so that a result that failed to be
+        posted is retried while the node waits for the server to deliver
+        a job, and not only on the next iteration of the loop.
+
+        The is_set method is used to detect the end of the waiting, and
+        not the return value of wait, as the latter is only defined from
+        Python 2.7 on, being None in the versions before it.
+
+        :type base_url: String
+        :param base_url: The base URL of the server.
+        :type node_id: String
+        :param node_id: The identifier of the node.
+        :type headers: Dictionary
+        :param headers: The headers to send in the requests.
+        :type stop: Event
+        :param stop: The event that signals the end of the waiting.
+        """
+
+        while not stop.is_set():
+            stop.wait(self.result_flush_interval)
+            if stop.is_set():
+                break
+            try:
+                self._flush_results(base_url, node_id, headers)
+            except Exception as exception:
+                logging.exception(
+                    "Exception while retrying the pending job results: %s"
+                    % self._message(exception)
+                )
+
+    def _wait_for_jobs(self, base_url, node_id, headers):
+        """
+        Retrieves the jobs of the node from the server, retrying the
+        pending results while the request is waiting for a job to be
+        delivered, as the server holds the request for a long time when
+        there's no job to deliver, and a result that failed to be posted
+        would otherwise wait for the whole wait before being retried.
+
+        :type base_url: String
+        :param base_url: The base URL of the server.
+        :type node_id: String
+        :param node_id: The identifier of the node.
+        :type headers: Dictionary
+        :param headers: The headers to send in the request.
+        :rtype: List
+        :return: The jobs retrieved from the server.
+        """
+
+        stop = threading.Event()
+        worker = None
+        if self.pending_results:
+            worker = threading.Thread(
+                target=self._flush_results_worker,
+                args=(base_url, node_id, headers, stop),
+            )
+            worker.daemon = True
+            worker.start()
+        try:
+            return appier.get(
+                base_url + "nodes/%s/jobs" % node_id, headers=headers, timeout=600
+            )
+        finally:
+            stop.set()
+            if worker:
+                worker.join()
 
     def print_job(self, job):
         if not self.node_mode in NODE_MODES:
