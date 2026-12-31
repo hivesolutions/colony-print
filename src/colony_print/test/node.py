@@ -1165,14 +1165,16 @@ class ColonyPrintNodeTest(unittest.TestCase):
         urls = self._urls(MockQueue.calls)
         results = [url for url in urls if url.endswith("/result")]
         # the first and third results are posted on the first iteration,
-        # the second one fails and is posted again on the second one
+        # the second one fails and is posted again on the second one,
+        # the order of the posts of a batch not being guaranteed, as the
+        # results are posted in the order of the items of a dictionary
         self.assertEqual(
-            results,
+            sorted(results),
             [
                 "node/jobs/first/result",
                 "node/jobs/second/result",
-                "node/jobs/third/result",
                 "node/jobs/second/result",
+                "node/jobs/third/result",
             ],
         )
         self.assertEqual(self.node.pending_results, [])
