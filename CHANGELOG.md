@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 * Result posts retried on transient failures, with restarts deferred while results are pending, so finished jobs don't stay printing - [#33](https://github.com/hivesolutions/colony-print/issues/33)
+* Pending job results retried while the node waits for the server to deliver a job, and not only on the next iteration of the loop, as the server holds the request for a long time when there's no job to deliver - [#33](https://github.com/hivesolutions/colony-print/issues/33)
 
 *
 
